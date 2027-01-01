@@ -193,7 +193,8 @@ func Run() error {
 		debugLog("Root certificate not found")
 	}
 
-	r := gin.Default()
+	r := gin.New()
+	r.Use(gin.LoggerWithFormatter(formatRequestLog), gin.Recovery())
 
 	// Add security headers middleware
 	r.Use(securityHeadersMiddleware())
