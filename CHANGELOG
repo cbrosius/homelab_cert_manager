@@ -73,7 +73,8 @@ Features:
 - FIX: Embedded offline screenshots (/static/screenshots/) across all Wiki pages and updated markdown rewriter to resolve CSP img-src violations
 - FIX: Protected live settings.json and OIDC settings from being overwritten during go test execution
 
-2027/01/01 - Security & Maintenance Update
+2027/01/01 v0.8 - Security & Maintenance Release
 - SECURITY: Redacted query parameters from HTTP access logs on /auth/oidc/callback (prevents logging one-time authorization codes and state values)
 - CHORE: Updated all Go module dependencies to their latest compatible versions
+- TEST: Added unit tests for OIDC callback query parameter log redaction (logging_test.go)
 
