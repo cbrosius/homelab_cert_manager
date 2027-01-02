@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"io"
+	"log"
 	"os"
 	"strings"
 
@@ -171,7 +172,33 @@ func initSettings() error {
 		}
 	}
 
+	sanitizeGeneralCertOptions()
+
 	return nil
+}
+
+// sanitizeGeneralCertOptions validates loaded general_cert_options defaults in memory.
+// Any invalid country, email, or validity_period value is cleared so it cannot block
+// certificate creation forms on startup.
+func sanitizeGeneralCertOptions() {
+	if country := viper.GetString("general_cert_options.country"); strings.TrimSpace(country) != "" {
+		if err := validateCountry(country); err != nil {
+			log.Printf("Warning: ignoring invalid default general_cert_options.country (%q): %v", country, err)
+			viper.Set("general_cert_options.country", "")
+		}
+	}
+	if email := viper.GetString("general_cert_options.email"); strings.TrimSpace(email) != "" {
+		if err := validateEmail(email); err != nil {
+			log.Printf("Warning: ignoring invalid default general_cert_options.email (%q): %v", email, err)
+			viper.Set("general_cert_options.email", "")
+		}
+	}
+	if validity := viper.GetString("general_cert_options.validity_period"); strings.TrimSpace(validity) != "" {
+		if _, err := validateValidityYears(validity, 1, 100); err != nil {
+			log.Printf("Warning: ignoring invalid default general_cert_options.validity_period (%q): %v", validity, err)
+			viper.Set("general_cert_options.validity_period", "")
+		}
+	}
 }
 
 // getOidcSettings returns the effective OIDC configuration, applying environment variable overrides.
