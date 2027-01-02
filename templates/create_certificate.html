@@ -28,10 +28,17 @@
                     <a href="/help/Certificates#create-certificate" class="help-icon" title="Explain Certificate Creation"><i class="material-icons tiny">help_outline</i></a>
                 </h1>
             </div>
+            {{ if .rootCertExists }}
             <span class="badge-pill status-active" style="font-size: 0.8rem;">
                 <i class="material-icons" style="font-size: 14px;">verified</i>
                 CA Ready
             </span>
+            {{ else }}
+            <span class="badge-pill status-expiring" style="font-size: 0.8rem;">
+                <i class="material-icons" style="font-size: 14px;">warning</i>
+                CA Missing
+            </span>
+            {{ end }}
         </div>
 
         {{ if not .rootCertExists }}
@@ -162,7 +169,7 @@
                 </div>
 
                 <!-- Expandable Organizational Details (Optional) -->
-                <details class="collapsible-card">
+                <details id="orgDetailsSection" class="collapsible-card">
                     <summary>
                         <div style="display: flex; align-items: center; gap: 0.5rem;">
                             <i class="material-icons" style="font-size: 18px; color: var(--accent-secondary);">business</i>
@@ -254,7 +261,7 @@
                         </div>
                         <div>
                             <span>Key Algorithm:</span>
-                            <strong>RSA 2048-bit</strong>
+                            <strong>RSA 4096-bit</strong>
                         </div>
                         <div>
                             <span>Signature:</span>
@@ -265,6 +272,9 @@
                     <div class="preview-expiry-hero">
                         <div class="preview-label" style="margin-bottom: 0.2rem;">Estimated Lifetime</div>
                         <div id="previewExpiryDays" class="preview-expiry-days">Expires in 3,652 Days</div>
+                    </div>
+
+                    <div id="previewValidationStatus" role="status" aria-live="polite" style="margin-top: 1rem; padding: 0.75rem 0.9rem; border-radius: var(--border-radius-md); font-size: 0.825rem; line-height: 1.45;">
                     </div>
                 </div>
             </div>
@@ -310,21 +320,32 @@
             try {
                 const generalOptions = JSON.parse(`{{ .generalCertOptions | toJson }}`);
                 if (generalOptions) {
-                    if (generalOptions.ValidityPeriod) setValidityYears(parseInt(generalOptions.ValidityPeriod, 10));
+                    const parsedValidity = parseInt(generalOptions.ValidityPeriod, 10);
+                    if (!isNaN(parsedValidity) && parsedValidity >= 1) {
+                        setValidityYears(parsedValidity);
+                    }
                     if (generalOptions.Organization) document.getElementById('organization').value = generalOptions.Organization;
                     if (generalOptions.OrganizationUnit) document.getElementById('organization_unit').value = generalOptions.OrganizationUnit;
-                    if (generalOptions.Country) document.getElementById('country').value = generalOptions.Country;
+                    if (generalOptions.Country) document.getElementById('country').value = String(generalOptions.Country).trim().toUpperCase();
                     if (generalOptions.State) document.getElementById('state').value = generalOptions.State;
                     if (generalOptions.Location) document.getElementById('location').value = generalOptions.Location;
-                    if (generalOptions.Email) document.getElementById('email').value = generalOptions.Email;
+                    if (generalOptions.Email) document.getElementById('email').value = String(generalOptions.Email).trim();
                 }
             } catch (e) {
                 console.log('Defaults not loaded:', e);
             }
 
+            // Re-validate on input/change (covers browser autofill and paste)
+            ['common_name', 'validity_years', 'validity_years_slider', 'country', 'email'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) {
+                    el.addEventListener('change', () => validateFormState(false));
+                }
+            });
+
             updateSliderTrack(document.getElementById('validity_years_slider'));
             updatePreviewCard();
-            validateFormState();
+            validateFormState(true);
         });
 
         // SAN Tag Management
@@ -414,6 +435,10 @@
         }
 
         function setValidityYears(years) {
+            if (isNaN(years)) {
+                validateFormState();
+                return;
+            }
             const valid = Math.max(1, Math.min(100, years));
             document.getElementById('validity_years').value = valid;
             const slider = document.getElementById('validity_years_slider');
@@ -484,25 +509,82 @@
             previewDays.textContent = `Expires in ${diffDays.toLocaleString()} Days`;
         }
 
-        // Validation logic
-        function validateFormState() {
+        // Validation logic & live readiness status in the Certificate Preview card
+        function validateFormState(expandInvalidOptional = false) {
             const btn = document.getElementById('createCertButton');
+            const statusBox = document.getElementById('previewValidationStatus');
+            const reasons = [];
+            let hasInvalidOptionalField = false;
+
             if (!rootCertExists) {
-                btn.disabled = true;
-                return;
+                reasons.push('No Root CA certificate found. Create a Root CA first.');
+            } else {
+                const cn = document.getElementById('common_name').value.trim();
+                const yearsRaw = document.getElementById('validity_years').value.trim();
+                const years = parseInt(yearsRaw, 10);
+                const country = document.getElementById('country').value.trim();
+                const emailEl = document.getElementById('email');
+                const email = emailEl.value.trim();
+
+                if (cn.length === 0) {
+                    reasons.push('Enter a Common Name (CN).');
+                } else if (cn.length > 64) {
+                    reasons.push('Common Name (CN) must be 64 characters or fewer.');
+                }
+
+                if (yearsRaw === '' || isNaN(years) || years < 1 || years > 100) {
+                    reasons.push('Validity Period must be between 1 and 100 years.');
+                }
+
+                if (country.length !== 0 && country.length !== 2) {
+                    reasons.push('Country Code must be exactly 2 letters (e.g. DE, US) in Organizational Details.');
+                    hasInvalidOptionalField = true;
+                }
+
+                if (email.length !== 0 && !emailEl.checkValidity()) {
+                    reasons.push('Contact Email is invalid in Organizational Details.');
+                    hasInvalidOptionalField = true;
+                }
             }
 
-            const cn = document.getElementById('common_name').value.trim();
-            const years = parseInt(document.getElementById('validity_years').value, 10);
-            const country = document.getElementById('country').value.trim();
-            const email = document.getElementById('email').value.trim();
+            if (expandInvalidOptional && hasInvalidOptionalField) {
+                const orgDetails = document.getElementById('orgDetailsSection');
+                if (orgDetails) orgDetails.open = true;
+            }
 
-            const isCnValid = cn.length > 0 && cn.length <= 64;
-            const isYearsValid = !isNaN(years) && years >= 1 && years <= 100;
-            const isCountryValid = country.length === 0 || country.length === 2;
-            const isEmailValid = email.length === 0 || document.getElementById('email').checkValidity();
+            const isReady = reasons.length === 0;
+            btn.disabled = !isReady;
+            btn.title = isReady ? '' : reasons.join(' ');
 
-            btn.disabled = !(isCnValid && isYearsValid && isCountryValid && isEmailValid);
+            if (statusBox) {
+                if (isReady) {
+                    statusBox.style.background = 'rgba(16, 185, 129, 0.1)';
+                    statusBox.style.border = '1px solid rgba(16, 185, 129, 0.35)';
+                    statusBox.style.color = 'var(--accent-success, #10b981)';
+                    statusBox.innerHTML = `
+                        <div style="display: flex; align-items: center; gap: 0.45rem; font-weight: 600;">
+                            <i class="material-icons" style="font-size: 16px;">check_circle</i>
+                            <span>Ready to generate &amp; sign certificate</span>
+                        </div>
+                    `;
+                } else {
+                    statusBox.style.background = 'rgba(245, 158, 11, 0.1)';
+                    statusBox.style.border = '1px solid rgba(245, 158, 11, 0.35)';
+                    statusBox.style.color = 'var(--accent-warning, #f59e0b)';
+                    const itemsHtml = reasons
+                        .map(r => `<li style="margin-top: 0.2rem;">${r}</li>`)
+                        .join('');
+                    statusBox.innerHTML = `
+                        <div style="display: flex; align-items: center; gap: 0.45rem; font-weight: 600; margin-bottom: 0.25rem;">
+                            <i class="material-icons" style="font-size: 16px;">info</i>
+                            <span>Generate button is disabled</span>
+                        </div>
+                        <ul style="margin: 0; padding-left: 1.25rem; color: var(--text-secondary);">
+                            ${itemsHtml}
+                        </ul>
+                    `;
+                }
+            }
         }
 
         // Form Submit

@@ -78,3 +78,8 @@ Features:
 - CHORE: Updated all Go module dependencies to their latest compatible versions
 - TEST: Added unit tests for OIDC callback query parameter log redaction (logging_test.go)
 
+2027/01/02 v0.8.1 - Fix Certificate Creation
+- FIX: Added live readiness/validation notice in the Create Certificate preview card explaining why the "Generate & Sign Certificate" button is disabled (e.g. missing Root CA, invalid CN, validity period, or pre-filled optional country/email)
+- FIX: Prevented NaN/empty validity defaults from keeping the Generate button disabled and automatically expanded Organizational Details when a pre-filled optional field is invalid
+- FIX: Updated Create Certificate preview algorithm label from RSA 2048-bit to RSA 4096-bit and showed conditional "CA Missing" badge when no Root CA exists
+
